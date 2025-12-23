@@ -1,0 +1,75 @@
+# AI Behavior Detection System Configuration
+
+# 视频处理配置
+video:
+  supported_formats:
+    - ".mp4"
+    - ".avi"
+    - ".mov"
+
+# YOLO 检测配置
+detector:
+  model_path: "yolo11n.pt"  # 可选: yolo11s.pt, yolo11m.pt, yolo11l.pt
+  confidence_threshold: 0.5
+  iou_threshold: 0.45
+  device: "cuda"  # cuda 或 cpu
+  classes: [0]  # 0 = person
+
+# 跟踪器配置
+tracker:
+  type: "bytetrack"
+  track_thresh: 0.5
+  track_buffer: 30
+  match_thresh: 0.8
+
+# VLM 行为分析配置
+analyzer:
+  # 当前使用的模型: qwen2-vl 或 minicpm-v
+  current_model: "qwen2-vl"
+  device: "cuda"
+  max_new_tokens: 256
+  temperature: 0.7
+  # 抽帧间隔（秒），范围 0.5-5.0
+  sample_interval: 1.0
+  
+  # 可用模型配置
+  models:
+    qwen2-vl:
+      name: "Qwen/Qwen2-VL-2B-Instruct"
+      description: "Qwen2-VL 2B，开放访问，约 4GB"
+      type: "qwen2-vl"
+    minicpm-v:
+      name: "openbmb/MiniCPM-V-2_6"
+      description: "MiniCPM-V 2.6，需要授权，约 15GB"
+      type: "minicpm-v"
+
+# 告警配置
+alerts:
+  # 玩手机告警阈值（秒），持续超过此时间触发告警
+  using_phone_threshold: 10.0
+  # 睡觉告警阈值（秒），持续超过此时间触发告警
+  sleeping_threshold: 10.0
+
+# 行为类型定义
+behaviors:
+  types:
+    - "sleeping"
+    - "using_phone"
+    - "normal"
+    - "unknown"
+  descriptions:
+    sleeping: "疑似在睡觉"
+    using_phone: "正在玩手机"
+    normal: "状态正常"
+    unknown: "行为未知"
+
+# API 服务配置
+api:
+  host: "0.0.0.0"
+  port: 8000
+  workers: 1
+
+# 日志配置
+logging:
+  level: "INFO"
+  format: "%(asctime)s - %(name)s - %(levelname)s - %(message)s"

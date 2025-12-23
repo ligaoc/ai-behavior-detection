@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 行为检测系统</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; min-height: 100vh; padding: 20px; }
+        .container { max-width: 1200px; margin: 0 auto; }
+        h1 { text-align: center; color: #333; margin-bottom: 30px; }
+        .card { background: white; border-radius: 12px; padding: 24px; margin-bottom: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+        .form-group { margin-bottom: 16px; }
+        label { display: block; margin-bottom: 8px; font-weight: 500; color: #555; }
+        input[type="text"], input[type="number"] { width: 100%; padding: 12px; border: 1px solid #ddd; border-radius: 8px; font-size: 14px; }
+        input:focus { outline: none; border-color: #4a90d9; }
+        .btn { padding: 12px 24px; border: none; border-radius: 8px; font-size: 14px; cursor: pointer; transition: all 0.2s; }
+        .btn-primary { background: #4a90d9; color: white; }
+        .btn-primary:hover { background: #3a7bc8; }
+        .btn-primary:disabled { background: #ccc; cursor: not-allowed; }
+        .btn-secondary { background: #6c757d; color: white; margin-left: 10px; }
+        .status { padding: 16px; border-radius: 8px; margin-top: 16px; display: none; }
+        .status.loading { display: block; background: #e3f2fd; color: #1565c0; }
+        .status.success { display: block; background: #e8f5e9; color: #2e7d32; }
+        .status.error { display: block; background: #ffebee; color: #c62828; }
+        .results { margin-top: 20px; }
+        .summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 20px; }
+        .summary-item { background: #f8f9fa; padding: 16px; border-radius: 8px; text-align: center; }
+        .summary-item .value { font-size: 24px; font-weight: bold; color: #4a90d9; }
+        .summary-item .label { color: #666; margin-top: 4px; }
+        .summary-item.alert .value { color: #c62828; }
+        .frame-results { max-height: 500px; overflow-y: auto; }
+        .frame { border: 1px solid #eee; border-radius: 8px; padding: 16px; margin-bottom: 12px; }
+        .frame-header { display: flex; justify-content: space-between; margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid #eee; }
+        .person { background: #f8f9fa; padding: 12px; border-radius: 6px; margin-bottom: 8px; }
+        .person:last-child { margin-bottom: 0; }
+        .behavior-tag { display: inline-block; padding: 4px 12px; border-radius: 20px; font-size: 12px; font-weight: 500; }
+        .behavior-normal { background: #e8f5e9; color: #2e7d32; }
+        .behavior-warning { background: #fff3e0; color: #e65100; }
+        .behavior-danger { background: #ffebee; color: #c62828; }
+        .person-summary { margin-top: 20px; }
+        .person-summary h3 { margin-bottom: 12px; }
+        .person-summary-item { padding: 12px; background: #f8f9fa; border-radius: 8px; margin-bottom: 8px; }
+        .spinner { display: inline-block; width: 20px; height: 20px; border: 2px solid #fff; border-top-color: transparent; border-radius: 50%; animation: spin 1s linear infinite; margin-right: 8px; vertical-align: middle; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        
+        /* 告警样式 */
+        .alerts-section { margin-top: 20px; }
+        .alerts-section h3 { margin-bottom: 12px; color: #c62828; display: flex; align-items: center; gap: 8px; }
+        .alert-item { padding: 16px; background: linear-gradient(135deg, #ffebee 0%, #fff 100%); border-left: 4px solid #c62828; border-radius: 8px; margin-bottom: 12px; animation: alertPulse 2s ease-in-out; }
+        .alert-item .alert-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+        .alert-item .alert-type { font-weight: bold; color: #c62828; }
+        .alert-item .alert-duration { background: #c62828; color: white; padding: 4px 12px; border-radius: 20px; font-size: 12px; }
+        .alert-item .alert-message { color: #333; font-size: 14px; }
+        .alert-item .alert-time { color: #666; font-size: 12px; margin-top: 8px; }
+        @keyframes alertPulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.8; } }
+        
+        .no-alerts { padding: 20px; text-align: center; color: #2e7d32; background: #e8f5e9; border-radius: 8px; }
+        
+        /* 告警图标动画 */
+        .alert-icon { display: inline-block; animation: shake 0.5s ease-in-out infinite; }
+        @keyframes shake { 0%, 100% { transform: rotate(0deg); } 25% { transform: rotate(-10deg); } 75% { transform: rotate(10deg); } }
+        
+        /* 持续时间高亮 */
+        .duration-highlight { color: #c62828; font-weight: bold; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🎯 AI 行为检测系统</h1>
+        
+        <div class="card">
+            <h2 style="margin-bottom: 20px;">视频分析</h2>
+            <div class="form-group">
+                <label>视频文件路径</label>
+                <input type="text" id="videoPath" placeholder="例如: D:/videos/test.mp4" value="D:/商业转化/yolo+本地模型/scripts/test_h264.mp4">
+            </div>
+            <div class="form-group">
+                <label>抽帧间隔（秒）</label>
+                <input type="number" id="sampleInterval" value="1.0" min="0.5" max="5.0" step="0.5">
+            </div>
+            <button class="btn btn-primary" id="analyzeBtn" onclick="analyzeVideo()">开始分析</button>
+            <button class="btn btn-secondary" onclick="clearResults()">清空结果</button>
+            
+            <div class="status" id="status"></div>
+        </div>
+        
+        <div class="card results" id="resultsCard" style="display: none;">
+            <h2 style="margin-bottom: 20px;">分析结果</h2>
+            
+            <div class="summary" id="summary"></div>
+            
+            <!-- 告警区域 -->
+            <div class="alerts-section" id="alertsSection"></div>
+            
+            <div class="person-summary" id="personSummary"></div>
+            
+            <h3 style="margin: 20px 0 12px;" id="frameResultsTitle">VLM 行为分析详情</h3>
+            <div class="frame-results" id="frameResults"></div>
+        </div>
+    </div>
+
+    <script>
+        const API_BASE = 'http://localhost:8000';
+        
+        // 告警类型映射
+        const ALERT_TYPE_NAMES = {
+            'using_phone': '玩手机',
+            'sleeping': '睡觉'
+        };
+        
+        async function analyzeVideo() {
+            const videoPath = document.getElementById('videoPath').value.trim();
+            const sampleInterval = parseFloat(document.getElementById('sampleInterval').value);
+            const status = document.getElementById('status');
+            const btn = document.getElementById('analyzeBtn');
+            
+            if (!videoPath) {
+                showStatus('error', '请输入视频文件路径');
+                return;
+            }
+            
+            btn.disabled = true;
+            btn.innerHTML = '<span class="spinner"></span>分析中...';
+            showStatus('loading', '正在分析视频，请稍候...');
+            
+            try {
+                const response = await fetch(`${API_BASE}/api/v1/detect`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        video_path: videoPath,
+                        sample_interval: sampleInterval
+                    })
+                });
+                
+                if (!response.ok) {
+                    const err = await response.json();
+                    throw new Error(err.detail?.error_message || err.error_message || '请求失败');
+                }
+                
+                const data = await response.json();
+                showStatus('success', '分析完成！');
+                displayResults(data);
+            } catch (error) {
+                showStatus('error', `分析失败: ${error.message}`);
+            } finally {
+                btn.disabled = false;
+                btn.innerHTML = '开始分析';
+            }
+        }
+        
+        function showStatus(type, message) {
+            const status = document.getElementById('status');
+            status.className = `status ${type}`;
+            status.textContent = message;
+        }
+        
+        function displayResults(data) {
+            document.getElementById('resultsCard').style.display = 'block';
+            
+            // 获取告警数量
+            const alerts = data.alerts || [];
+            const alertCount = alerts.length;
+            
+            // 摘要信息
+            const summaryHtml = `
+                <div class="summary-item"><div class="value">${data.total_frames}</div><div class="label">总帧数</div></div>
+                <div class="summary-item"><div class="value">${data.fps.toFixed(1)}</div><div class="label">帧率 (FPS)</div></div>
+                <div class="summary-item"><div class="value">${data.results.length}</div><div class="label">VLM 分析帧</div></div>
+                <div class="summary-item"><div class="value">${Object.keys(data.summary).length}</div><div class="label">检测人数</div></div>
+                <div class="summary-item ${alertCount > 0 ? 'alert' : ''}">
+                    <div class="value">${alertCount > 0 ? '⚠️ ' : ''}${alertCount}</div>
+                    <div class="label">告警数量</div>
+                </div>
+            `;
+            document.getElementById('summary').innerHTML = summaryHtml;
+            
+            // 告警区域
+            displayAlerts(alerts);
+            
+            // 人员行为摘要
+            let personSummaryHtml = '<h3>人员行为摘要</h3>';
+            for (const [personId, behavior] of Object.entries(data.summary)) {
+                // 检查该人员是否有告警
+                const personAlerts = alerts.filter(a => a.person_id == personId);
+                const hasAlert = personAlerts.length > 0;
+                const alertClass = hasAlert ? 'style="border-left: 3px solid #c62828;"' : '';
+                personSummaryHtml += `<div class="person-summary-item" ${alertClass}><strong>人员 ${personId}:</strong> ${behavior}${hasAlert ? ' <span class="duration-highlight">⚠️ 已告警</span>' : ''}</div>`;
+            }
+            document.getElementById('personSummary').innerHTML = personSummaryHtml;
+            
+            // 更新标题显示抽帧间隔
+            const sampleInterval = document.getElementById('sampleInterval').value;
+            document.getElementById('frameResultsTitle').textContent = `VLM 行为分析详情（每 ${sampleInterval} 秒一帧）`;
+            
+            // 帧检测详情
+            let framesHtml = '';
+            for (const frame of data.results) {
+                framesHtml += `
+                    <div class="frame">
+                        <div class="frame-header">
+                            <span><strong>帧 ${frame.frame_idx}</strong></span>
+                            <span>时间: ${frame.timestamp.toFixed(2)}s</span>
+                        </div>
+                        ${frame.persons.length === 0 ? '<div style="color: #999;">未检测到人员</div>' : ''}
+                        ${frame.persons.map(p => `
+                            <div class="person">
+                                <div><strong>人员 ${p.person_id}</strong> | 位置: [${p.bbox.join(', ')}]</div>
+                                <div style="margin-top: 8px;">
+                                    <span class="behavior-tag ${getBehaviorClass(p.behavior.behavior_type)}">${p.behavior.behavior_type}</span>
+                                    <span style="margin-left: 8px; color: #666;">置信度: ${(p.behavior.confidence * 100).toFixed(1)}%</span>
+                                </div>
+                                <div style="margin-top: 8px; color: #555;">${p.behavior.description_cn}</div>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+            document.getElementById('frameResults').innerHTML = framesHtml;
+        }
+        
+        function displayAlerts(alerts) {
+            const alertsSection = document.getElementById('alertsSection');
+            
+            if (!alerts || alerts.length === 0) {
+                alertsSection.innerHTML = `
+                    <div class="no-alerts">
+                        ✅ 未检测到异常行为告警
+                    </div>
+                `;
+                return;
+            }
+            
+            let alertsHtml = `
+                <h3><span class="alert-icon">🔔</span> 行为告警 (${alerts.length})</h3>
+            `;
+            
+            for (const alert of alerts) {
+                const typeName = ALERT_TYPE_NAMES[alert.alert_type] || alert.alert_type;
+                alertsHtml += `
+                    <div class="alert-item">
+                        <div class="alert-header">
+                            <span class="alert-type">⚠️ ${typeName}告警 - 人员 ${alert.person_id}</span>
+                            <span class="alert-duration">持续 ${alert.duration.toFixed(1)} 秒</span>
+                        </div>
+                        <div class="alert-message">${alert.message}</div>
+                        <div class="alert-time">开始时间: ${alert.start_time.toFixed(2)} 秒</div>
+                    </div>
+                `;
+            }
+            
+            alertsSection.innerHTML = alertsHtml;
+        }
+        
+        function getBehaviorClass(behaviorType) {
+            const type = behaviorType.toLowerCase();
+            if (type === 'normal' || type === 'unknown') return 'behavior-normal';
+            if (type === 'using_phone') return 'behavior-warning';
+            if (type === 'sleeping') return 'behavior-danger';
+            return 'behavior-normal';
+        }
+        
+        function clearResults() {
+            document.getElementById('resultsCard').style.display = 'none';
+            document.getElementById('status').className = 'status';
+        }
+    </script>
+</body>
+</html>
