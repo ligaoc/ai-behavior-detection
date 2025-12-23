@@ -17,10 +17,14 @@ detector:
 
 # 跟踪器配置
 tracker:
-  type: "bytetrack"
+  # 跟踪算法: botsort(推荐), deepocsort, strongsort, ocsort, bytetrack, hybridsort, boosttrack
+  type: "botsort"
+  # ReID 模型（用于外观特征匹配，减少ID切换）
+  # 可选: osnet_x0_25_msmt17.pt(轻量), lmbn_n_cuhk03_d.pt(更轻), clip_market1501.pt(重型高精度)
+  reid_weights: "osnet_x0_25_msmt17.pt"
   track_thresh: 0.5
-  track_buffer: 30
-  match_thresh: 0.8
+  track_buffer: 60  # 增加缓冲帧数，场景切换时保留更久
+  match_thresh: 0.5  # 降低匹配阈值，更容易重新匹配
 
 # VLM 行为分析配置
 analyzer:

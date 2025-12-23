@@ -51,12 +51,22 @@ python -c "import uvicorn" >nul 2>&1
 if !errorlevel! neq 0 (
     echo [INFO] Installing dependencies...
     pip install --upgrade pip
-    REM 先安装兼容版本的 numpy
+    REM 先安装兼容版本的 numpy (boxmot 需要 numpy<2.0)
     pip install "numpy>=1.24.0,<2.0.0"
     pip install -r requirements.txt
     pip install -e .
 ) else (
     echo [INFO] Dependencies already installed, skip
+)
+
+REM Install BoxMOT for multi-object tracking with ReID
+echo [INFO] Checking BoxMOT...
+python -c "import boxmot" >nul 2>&1
+if !errorlevel! neq 0 (
+    echo [INFO] Installing BoxMOT ^(Multi-Object Tracking with ReID^)...
+    pip install boxmot
+) else (
+    echo [INFO] BoxMOT already installed, skip
 )
 
 REM Create directories
@@ -68,12 +78,19 @@ REM Download models
 echo [INFO] Checking models...
 python scripts/download_models.py
 
+REM Download ReID model for tracking
+echo [INFO] Checking ReID model...
+python scripts/download_reid_model.py --model osnet_x0_25_msmt17.pt
+
 echo ============================================
 echo [DONE] Environment setup complete!
 echo.
 echo Usage:
 echo   Activate: conda activate %ENV_NAME%
 echo   Start:    scripts\start.bat
+echo.
+echo Tracking Algorithm: BoTSORT with ReID
+echo ReID Model: osnet_x0_25_msmt17.pt
 echo ============================================
 
 call conda deactivate

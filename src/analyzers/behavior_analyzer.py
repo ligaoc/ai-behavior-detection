@@ -50,12 +50,10 @@ BEHAVIOR_DESCRIPTIONS = {
 # 行为识别 Prompt
 BEHAVIOR_PROMPT = """请分析这张图片中人物的行为状态。
 
-请判断这个人是否处于以下状态之一：
-1. sleeping（睡觉）：低头、闭眼、趴桌、头靠在手上等睡觉姿态
-2. using_phone（玩手机）：手持手机、低头看屏幕、双手操作手机等
-3. normal（正常）：其他情况，均返回这个。
-
-请只回复一个单词：sleeping、using_phone、normal """
+如果这个人在睡觉或者打瞌睡，请返回一个单词：sleeping
+如果这个人在玩手机，请返回一个单词：using_phone
+其他情况均返回：一个单词 normal。
+"""
 
 
 class BaseVLMBackend(ABC):

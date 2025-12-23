@@ -86,9 +86,11 @@ class PipelineConfig:
     yolo_iou_threshold: float = 0.45
     
     # 跟踪器配置
+    tracker_type: str = "botsort"
+    reid_weights: str = "osnet_x0_25_msmt17.pt"
     track_thresh: float = 0.5
-    track_buffer: int = 30
-    match_thresh: float = 0.8
+    track_buffer: int = 60
+    match_thresh: float = 0.5
     
     # VLM 配置
     vlm_model_name: str = "Qwen/Qwen2-VL-2B-Instruct"
@@ -127,13 +129,18 @@ class PipelineConfig:
             "sleeping": alert_config.get("sleeping_threshold", 10.0),
         }
         
+        # 读取跟踪器配置
+        tracker_config = config.get("tracker", {})
+        
         return cls(
             yolo_model_path=config.get("detector", {}).get("model_path", "yolo11n.pt"),
             yolo_confidence=config.get("detector", {}).get("confidence_threshold", 0.5),
             yolo_iou_threshold=config.get("detector", {}).get("iou_threshold", 0.45),
-            track_thresh=config.get("tracker", {}).get("track_thresh", 0.5),
-            track_buffer=config.get("tracker", {}).get("track_buffer", 30),
-            match_thresh=config.get("tracker", {}).get("match_thresh", 0.8),
+            tracker_type=tracker_config.get("type", "botsort"),
+            reid_weights=tracker_config.get("reid_weights", "osnet_x0_25_msmt17.pt"),
+            track_thresh=tracker_config.get("track_thresh", 0.5),
+            track_buffer=tracker_config.get("track_buffer", 60),
+            match_thresh=tracker_config.get("match_thresh", 0.5),
             vlm_model_name=vlm_model_name,
             vlm_model_type=vlm_model_type,
             vlm_max_tokens=analyzer_config.get("max_new_tokens", 256),
@@ -226,11 +233,23 @@ class DetectionPipeline:
     def _init_tracker(self) -> None:
         """初始化跟踪器"""
         if self._tracker is None:
+            # 构建 ReID 模型路径
+            reid_weights = self.config.reid_weights
+            if not reid_weights.startswith("/") and not reid_weights.startswith("models/"):
+                reid_weights = f"models/{reid_weights}"
+            
             self._tracker = PersonTracker(
+                tracker_type=self.config.tracker_type,
+                reid_weights=reid_weights,
                 track_thresh=self.config.track_thresh,
                 track_buffer=self.config.track_buffer,
-                match_thresh=self.config.match_thresh
+                match_thresh=self.config.match_thresh,
+                device=self.config.device
             )
+            
+            # 打印跟踪器信息
+            tracker_info = self._tracker.get_tracker_info()
+            logger.info(f"跟踪器初始化: {tracker_info}")
     
     def _init_analyzer(self) -> None:
         """初始化行为分析器（延迟加载）"""
@@ -495,9 +514,9 @@ class DetectionPipeline:
         detections = self._detector.detect(frame_image)
         t_yolo = time.perf_counter() - t0
         
-        # 3. 跟踪更新
+        # 3. 跟踪更新（传递帧图像用于ReID特征提取）
         t0 = time.perf_counter()
-        tracked_persons = self._tracker.update(detections)
+        tracked_persons = self._tracker.update(detections, frame_image)
         t_track = time.perf_counter() - t0
         
         # 4. 判断是否需要提交 VLM 分析

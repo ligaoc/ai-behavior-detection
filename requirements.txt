@@ -1,18 +1,19 @@
 # AI Behavior Detection System Dependencies
 
 # PyTorch with CUDA 12.8 (for RTX 50 series / Blackwell sm_120)
-# RTX 50系列显卡需要 PyTorch nightly 版本，请单独安装，路径https://download.pytorch.org/whl/nightly/cu128/torch-2.11.0.dev20251221%2Bcu128-cp310-cp310-win_amd64.whl：
-#D:\conda_envs\ai-behavior-detection\python.exe -m pip install "C:\Users\Mayn\Downloads\torch-2.11.0.dev20251221+cu128-cp310-cp310-win_amd64.whl"
-#  D:\conda_envs\ai-behavior-detection\python.exe -m pip install --pre torchvision torchaudio --index-url https://download.pytorch.org/whl/nightly/cu128
-
+# RTX 50系列显卡需要 PyTorch nightly 版本，请单独安装：
 # pip install --pre torch torchvision torchaudio --index-url https://download.pytorch.org/whl/nightly/cu128
 
-# Core
-numpy>=2.0.0
+# Core (boxmot 16.x 已支持 numpy 2.x)
+numpy>=1.24.0
 opencv-python>=4.8.0
 
 # YOLO Detection
 ultralytics>=8.2.0
+
+# Multi-Object Tracking with ReID (BoxMOT)
+# 注意: boxmot 需要 numpy<2.0，Python 3.10 推荐
+boxmot>=11.0.0
 
 # VLM (Qwen2-VL)
 transformers>=4.40.0

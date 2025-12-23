@@ -5,10 +5,24 @@
 ## 功能特性
 
 - 🎯 **人体检测**: 使用 YOLO11 实时检测视频中的人体
-- 🔄 **人员跟踪**: 使用 ByteTrack 算法维护人员 ID 的连续性
+- 🔄 **高精度跟踪**: 使用 BoxMOT + ReID 外观特征，大幅减少 ID 切换
 - 🧠 **行为识别**: 支持多种 VLM 模型（Qwen3-VL、Qwen2-VL、MiniCPM-V）
 - 🇨🇳 **中文描述**: 生成中文行为描述，如"ID-3 的人员正在玩手机"
 - 🔌 **API 服务**: 提供 RESTful API 接口，便于集成
+
+## 跟踪算法
+
+系统集成了 [BoxMOT](https://github.com/mikel-brostrom/boxmot) 库，支持多种 SOTA 跟踪算法：
+
+| 算法 | HOTA↑ | IDF1↑ | 特点 |
+|------|-------|-------|------|
+| BoTSORT | 69.4 | 81.8 | 最佳综合效果（默认） |
+| BoostTrack | 69.3 | 83.2 | 最高 ID 一致性 |
+| DeepOCSORT | 67.8 | 80.5 | 深度外观特征 |
+| StrongSORT | 68.1 | 80.8 | 稳定可靠 |
+| ByteTrack | 67.7 | 79.2 | 最快（仅运动） |
+
+配合 ReID 模型（如 OSNet）可以在场景切换、遮挡后重新识别同一人，大幅减少 ID 切换问题。
 
 ## 支持的 VLM 模型
 
@@ -85,6 +99,14 @@ detector:
   model_path: "yolo11n.pt"
   confidence_threshold: 0.5
   device: "cuda"
+
+# 跟踪器配置
+tracker:
+  # 跟踪算法: botsort(推荐), deepocsort, strongsort, bytetrack
+  type: "botsort"
+  # ReID 模型（用于外观特征匹配，减少ID切换）
+  reid_weights: "osnet_x0_25_msmt17.pt"
+  track_buffer: 60  # 丢失后保留帧数
 
 # VLM 行为分析配置
 analyzer:
