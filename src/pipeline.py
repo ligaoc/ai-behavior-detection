@@ -284,7 +284,7 @@ class DetectionPipeline:
                         result = task.future.result(timeout=0)
                         results[person_id] = result
                         elapsed = time.time() - task.submit_time
-                        logger.debug(f"VLM 任务完成: person_id={person_id}, 耗时={elapsed*1000:.1f}ms")
+                        logger.info(f"VLM 任务完成: person_id={person_id}, 行为={result.behavior_type}, 耗时={elapsed*1000:.1f}ms")
                     except Exception as e:
                         logger.error(f"VLM 任务失败: person_id={person_id}, error={e}")
                     completed.append(person_id)
@@ -374,12 +374,9 @@ class DetectionPipeline:
                     fps
                 )
                 
-                # 只保存 VLM 分析帧的结果
+                # 只保存 VLM 分析帧的结果（不阻塞等待 VLM 完成）
                 if is_vlm_frame and frame_result.persons:
-                    # 等待当前帧的 VLM 任务完成，确保结果准确
-                    self._wait_current_frame_tasks(frame_result.persons)
-                    
-                    # 更新行为结果
+                    # 使用当前缓存的行为结果（可能来自前几帧的 VLM 分析）
                     for person in frame_result.persons:
                         if person.person_id in self._behavior_cache:
                             cached = self._behavior_cache[person.person_id]

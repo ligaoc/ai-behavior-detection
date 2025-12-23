@@ -35,6 +35,9 @@ call conda activate %ENV_NAME%
 REM Switch to project root
 cd /d "%~dp0.."
 
+REM 设置 HuggingFace 国内镜像（加速模型下载）
+set HF_ENDPOINT=https://hf-mirror.com
+
 REM Start service
 echo [INFO] Starting API service...
 echo.

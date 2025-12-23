@@ -1,6 +1,6 @@
 """
 Behavior Analyzer module supporting multiple VLM backends.
-Supports: Qwen2-VL, MiniCPM-V
+Supports: Qwen2-VL, Qwen3-VL, MiniCPM-V
 """
 from typing import Optional, Dict, Any
 from abc import ABC, abstractmethod
@@ -53,10 +53,9 @@ BEHAVIOR_PROMPT = """请分析这张图片中人物的行为状态。
 请判断这个人是否处于以下状态之一：
 1. sleeping（睡觉）：低头、闭眼、趴桌、头靠在手上等睡觉姿态
 2. using_phone（玩手机）：手持手机、低头看屏幕、双手操作手机等
-3. normal（正常）：正常坐姿、工作、交谈等正常状态
-4. unknown（未知）：无法判断或图片不清晰
+3. normal（正常）：其他情况，均返回这个。
 
-请只回复一个单词：sleeping、using_phone、normal 或 unknown"""
+请只回复一个单词：sleeping、using_phone、normal """
 
 
 class BaseVLMBackend(ABC):
@@ -179,12 +178,20 @@ class Qwen2VLBackend(BaseVLMBackend):
         
         t0 = time.perf_counter()
         with torch.no_grad():
-            generated_ids = self._model.generate(
-                **inputs,
-                max_new_tokens=self.max_new_tokens,
-                temperature=self.temperature,
-                do_sample=True
-            )
+            # 低温度时使用贪婪解码，更快更稳定
+            if self.temperature < 0.3:
+                generated_ids = self._model.generate(
+                    **inputs,
+                    max_new_tokens=self.max_new_tokens,
+                    do_sample=False
+                )
+            else:
+                generated_ids = self._model.generate(
+                    **inputs,
+                    max_new_tokens=self.max_new_tokens,
+                    temperature=self.temperature,
+                    do_sample=True
+                )
         t_generate = time.perf_counter() - t0
         
         generated_ids_trimmed = [
@@ -259,9 +266,126 @@ class MiniCPMVBackend(BaseVLMBackend):
         return response
 
 
+class Qwen3VLBackend(BaseVLMBackend):
+    """Qwen3-VL 后端 - 更强的视觉理解能力，8GB 显存可运行"""
+    
+    def load_model(self) -> None:
+        if self._loaded:
+            return
+        
+        try:
+            from transformers import AutoModelForVision2Seq, AutoProcessor
+            import torch
+            
+            logger.info(f"开始加载 Qwen3-VL 模型: {self.model_name}")
+            
+            if self.device == "cuda" and not torch.cuda.is_available():
+                logger.warning("CUDA 不可用，切换到 CPU")
+                self.device = "cpu"
+            
+            logger.info(f"使用设备: {self.device}")
+            
+            # Qwen3-VL 使用 AutoModelForVision2Seq 加载
+            self._processor = AutoProcessor.from_pretrained(
+                self.model_name,
+                trust_remote_code=True
+            )
+            logger.info("Processor 加载完成")
+            
+            dtype = torch.float16 if self.device == "cuda" else torch.float32
+            self._model = AutoModelForVision2Seq.from_pretrained(
+                self.model_name,
+                torch_dtype=dtype,
+                device_map="auto" if self.device == "cuda" else None,
+                trust_remote_code=True
+            ).eval()
+            
+            if self.device == "cpu":
+                self._model = self._model.to(self.device)
+            
+            self._loaded = True
+            logger.info("Qwen3-VL 模型加载成功")
+            
+        except Exception as e:
+            logger.error(f"Qwen3-VL 模型加载失败: {str(e)}", exc_info=True)
+            raise BehaviorAnalyzerError(
+                ErrorCodes.VLM_LOAD_ERROR,
+                f"无法加载 Qwen3-VL 模型: {self.model_name}, 错误: {str(e)}"
+            )
+    
+    def inference(self, pil_image: Image.Image, prompt: str) -> str:
+        import torch
+        import time
+        from qwen_vl_utils import process_vision_info
+        
+        t0 = time.perf_counter()
+        
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": pil_image},
+                    {"type": "text", "text": prompt}
+                ]
+            }
+        ]
+        
+        text = self._processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+        image_inputs, video_inputs = process_vision_info(messages)
+        t_preprocess = time.perf_counter() - t0
+        
+        t0 = time.perf_counter()
+        inputs = self._processor(
+            text=[text],
+            images=image_inputs,
+            videos=video_inputs,
+            padding=True,
+            return_tensors="pt"
+        ).to(self._model.device)
+        t_tokenize = time.perf_counter() - t0
+        
+        t0 = time.perf_counter()
+        with torch.no_grad():
+            # 低温度时使用贪婪解码，更快更稳定
+            if self.temperature < 0.3:
+                generated_ids = self._model.generate(
+                    **inputs,
+                    max_new_tokens=self.max_new_tokens,
+                    do_sample=False
+                )
+            else:
+                generated_ids = self._model.generate(
+                    **inputs,
+                    max_new_tokens=self.max_new_tokens,
+                    temperature=self.temperature,
+                    do_sample=True
+                )
+        t_generate = time.perf_counter() - t0
+        
+        generated_ids_trimmed = [
+            out_ids[len(in_ids):] 
+            for in_ids, out_ids in zip(inputs.input_ids, generated_ids)
+        ]
+        
+        response = self._processor.batch_decode(
+            generated_ids_trimmed,
+            skip_special_tokens=True,
+            clean_up_tokenization_spaces=False
+        )[0]
+        
+        logger.debug(
+            f"Qwen3-VL 推理详情: 预处理={t_preprocess*1000:.1f}ms, "
+            f"tokenize={t_tokenize*1000:.1f}ms, "
+            f"生成={t_generate*1000:.1f}ms"
+        )
+        
+        return response
+
+
 # 后端注册表
 VLM_BACKENDS = {
     "qwen2-vl": Qwen2VLBackend,
+    "qwen3-vl": Qwen3VLBackend,
     "minicpm-v": MiniCPMVBackend
 }
 
@@ -288,7 +412,7 @@ class BehaviorAnalyzer:
         初始化行为分析器。
         
         Args:
-            model_type: 模型类型 (qwen2-vl, minicpm-v)
+            model_type: 模型类型 (qwen2-vl, qwen3-vl, minicpm-v)
             model_name: 模型名称，为 None 时使用默认值
             device: 运行设备
             max_new_tokens: 最大生成 token 数
@@ -300,6 +424,7 @@ class BehaviorAnalyzer:
         # 默认模型名称
         default_models = {
             "qwen2-vl": "Qwen/Qwen2-VL-2B-Instruct",
+            "qwen3-vl": "Qwen/Qwen3-VL-4B-Instruct",
             "minicpm-v": "openbmb/MiniCPM-V-2_6"
         }
         

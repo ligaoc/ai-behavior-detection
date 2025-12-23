@@ -24,20 +24,28 @@ tracker:
 
 # VLM 行为分析配置
 analyzer:
-  # 当前使用的模型: qwen2-vl 或 minicpm-v
-  current_model: "qwen2-vl"
+  # 当前使用的模型: qwen2-vl, qwen3-vl 或 minicpm-v
+  current_model: "qwen2-vl"  # 2B 模型更快，推荐用于实时场景
   device: "cuda"
-  max_new_tokens: 256
-  temperature: 0.7
+  max_new_tokens: 32  # 只需要输出一个单词，减少生成量
+  temperature: 0.1  # 低温度，更确定性的输出
   # 抽帧间隔（秒），范围 0.5-5.0
-  sample_interval: 1.0
+  sample_interval: 2.0  # 增加间隔减少 VLM 调用频率
   
   # 可用模型配置
   models:
     qwen2-vl:
       name: "Qwen/Qwen2-VL-2B-Instruct"
-      description: "Qwen2-VL 2B，开放访问，约 4GB"
+      description: "Qwen2-VL 2B，轻量级，约 6GB 显存"
       type: "qwen2-vl"
+    qwen3-vl:
+      name: "Qwen/Qwen3-VL-4B-Instruct"
+      description: "Qwen3-VL 4B，效果更好，约 8GB 显存（推荐）"
+      type: "qwen3-vl"
+    qwen3-vl-8b:
+      name: "Qwen/Qwen3-VL-8B-Instruct"
+      description: "Qwen3-VL 8B，效果最好，约 16GB 显存"
+      type: "qwen3-vl"
     minicpm-v:
       name: "openbmb/MiniCPM-V-2_6"
       description: "MiniCPM-V 2.6，需要授权，约 15GB"

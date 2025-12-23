@@ -1,14 +1,23 @@
 # AI 行为检测系统
 
-基于 YOLO11 + Qwen3-VL-8B 的人员行为检测服务，用于检测视频中的人员行为（睡觉、玩手机等）。
+基于 YOLO11 + Qwen3-VL 的人员行为检测服务，用于检测视频中的人员行为（睡觉、玩手机等）。
 
 ## 功能特性
 
 - 🎯 **人体检测**: 使用 YOLO11 实时检测视频中的人体
 - 🔄 **人员跟踪**: 使用 ByteTrack 算法维护人员 ID 的连续性
-- 🧠 **行为识别**: 使用 Qwen3-VL-8B 多模态大模型识别睡觉、玩手机等行为
+- 🧠 **行为识别**: 支持多种 VLM 模型（Qwen3-VL、Qwen2-VL、MiniCPM-V）
 - 🇨🇳 **中文描述**: 生成中文行为描述，如"ID-3 的人员正在玩手机"
 - 🔌 **API 服务**: 提供 RESTful API 接口，便于集成
+
+## 支持的 VLM 模型
+
+| 模型 | 显存需求 | 特点 |
+|------|----------|------|
+| Qwen3-VL-4B | ~8GB | 效果好，速度快（推荐） |
+| Qwen3-VL-8B | ~16GB | 效果最好 |
+| Qwen2-VL-2B | ~6GB | 轻量级，显存小 |
+| MiniCPM-V | ~15GB | 需要授权 |
 
 ## 系统要求
 
@@ -79,8 +88,17 @@ detector:
 
 # VLM 行为分析配置
 analyzer:
-  model_name: "Qwen/Qwen3-VL-8B"
+  # 可选: qwen3-vl, qwen2-vl, minicpm-v
+  current_model: "qwen3-vl"
   sample_interval: 1.0  # 秒
+  
+  models:
+    qwen3-vl:
+      name: "Qwen/Qwen3-VL-4B-Instruct"  # 推荐，8GB 显存
+    qwen3-vl-8b:
+      name: "Qwen/Qwen3-VL-8B-Instruct"  # 效果最好，16GB 显存
+    qwen2-vl:
+      name: "Qwen/Qwen2-VL-2B-Instruct"  # 轻量级，6GB 显存
 ```
 
 ## 项目结构
