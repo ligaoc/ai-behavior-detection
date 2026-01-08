@@ -109,8 +109,35 @@ class Qwen2VLBackend(BaseVLMBackend):
             return
         
         try:
-            from transformers import Qwen2VLForConditionalGeneration, AutoProcessor
             import torch
+            
+            # 在 import transformers 之前，patch _patch_mistral_regex 中的检查
+            # 直接 patch tokenization_utils_base 模块中的 model_info 引用
+            import transformers.tokenization_utils_base as tub
+            
+            # 保存原始的 _from_pretrained 方法
+            original_from_pretrained = tub.PreTrainedTokenizerBase._from_pretrained.__func__
+            
+            # 创建一个包装函数，在调用前临时修改 model_info
+            @classmethod
+            def patched_from_pretrained(cls, *args, **kwargs):
+                # 临时替换 model_info
+                import huggingface_hub
+                orig_model_info = huggingface_hub.model_info
+                huggingface_hub.model_info = lambda *a, **kw: type('obj', (object,), {'tags': []})()
+                
+                # 同时 patch tub 模块内的引用
+                if hasattr(tub, 'model_info'):
+                    tub.model_info = huggingface_hub.model_info
+                
+                try:
+                    return original_from_pretrained(cls, *args, **kwargs)
+                finally:
+                    huggingface_hub.model_info = orig_model_info
+            
+            tub.PreTrainedTokenizerBase._from_pretrained = patched_from_pretrained
+            
+            from transformers import Qwen2VLForConditionalGeneration, AutoProcessor
             
             logger.info(f"开始加载 Qwen2-VL 模型: {self.model_name}")
             
@@ -120,14 +147,20 @@ class Qwen2VLBackend(BaseVLMBackend):
             
             logger.info(f"使用设备: {self.device}")
             
-            self._processor = AutoProcessor.from_pretrained(self.model_name)
+            self._processor = AutoProcessor.from_pretrained(
+                self.model_name,
+                local_files_only=True,
+                trust_remote_code=True,
+            )
             logger.info("Processor 加载完成")
             
             dtype = torch.float16 if self.device == "cuda" else torch.float32
             self._model = Qwen2VLForConditionalGeneration.from_pretrained(
                 self.model_name,
                 torch_dtype=dtype,
-                device_map=self.device if self.device == "cuda" else None
+                device_map=self.device if self.device == "cuda" else None,
+                local_files_only=True,
+                trust_remote_code=True,
             ).eval()
             
             if self.device == "cpu":
@@ -228,6 +261,7 @@ class MiniCPMVBackend(BaseVLMBackend):
             
             self._processor = AutoTokenizer.from_pretrained(
                 self.model_name,
+                local_files_only=True,
                 trust_remote_code=True
             )
             
@@ -235,6 +269,7 @@ class MiniCPMVBackend(BaseVLMBackend):
             self._model = AutoModel.from_pretrained(
                 self.model_name,
                 torch_dtype=dtype,
+                local_files_only=True,
                 trust_remote_code=True
             ).eval()
             
@@ -286,6 +321,7 @@ class Qwen3VLBackend(BaseVLMBackend):
             # Qwen3-VL 使用 AutoModelForVision2Seq 加载
             self._processor = AutoProcessor.from_pretrained(
                 self.model_name,
+                local_files_only=True,
                 trust_remote_code=True
             )
             logger.info("Processor 加载完成")
@@ -295,6 +331,7 @@ class Qwen3VLBackend(BaseVLMBackend):
                 self.model_name,
                 torch_dtype=dtype,
                 device_map="auto" if self.device == "cuda" else None,
+                local_files_only=True,
                 trust_remote_code=True
             ).eval()
             

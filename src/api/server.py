@@ -26,6 +26,10 @@ from src.pipeline import DetectionPipeline, PipelineConfig
 from src.config import load_config
 from src.utils import VideoReaderError
 from src.models import ErrorCodes
+from src.stream.session_manager import SessionManager
+from src.stream.snapshot_manager import SnapshotManager
+from src.stream.callback_manager import CallbackManager
+from src.analyzers.model_manager import get_model_manager
 
 
 logger = logging.getLogger(__name__)
@@ -36,11 +40,23 @@ tasks: Dict[str, Dict[str, Any]] = {}
 # 全局 pipeline 实例
 pipeline: DetectionPipeline = None
 
+# 全局会话管理器
+session_manager: SessionManager = None
+
+# 全局抓拍管理器
+snapshot_manager: SnapshotManager = None
+
+# 全局回调管理器
+callback_manager: CallbackManager = None
+
+# Pipeline 配置（供流式分析使用）
+pipeline_config: PipelineConfig = None
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """应用生命周期管理"""
-    global pipeline
+    global pipeline, session_manager, snapshot_manager, callback_manager, pipeline_config
     
     # 启动时初始化
     logger.info("初始化检测流水线...")
@@ -56,15 +72,61 @@ async def lifespan(app: FastAPI):
     pipeline = DetectionPipeline(pipeline_config)
     logger.info("检测流水线初始化完成")
     
+    # 预加载 VLM 模型（避免首次请求时加载）
+    logger.info("预加载 VLM 模型...")
+    model_manager = get_model_manager()
+    try:
+        model_manager.preload_model(
+            model_type=pipeline_config.vlm_model_type,
+            model_name=pipeline_config.vlm_model_name,
+            device=pipeline_config.device,
+            max_new_tokens=pipeline_config.vlm_max_tokens,
+            temperature=pipeline_config.vlm_temperature,
+        )
+        logger.info("VLM 模型预加载完成")
+    except Exception as e:
+        logger.warning(f"VLM 模型预加载失败（将在首次请求时加载）: {e}")
+    
+    # 初始化会话管理器
+    session_manager = SessionManager(max_sessions=10)
+    logger.info("会话管理器初始化完成")
+    
+    # 初始化抓拍管理器
+    snapshot_manager = SnapshotManager(storage_path="./snapshots")
+    logger.info("抓拍管理器初始化完成")
+    
+    # 初始化回调管理器（默认禁用，由会话配置启用）
+    callback_manager = CallbackManager()
+    logger.info("回调管理器初始化完成")
+    
+    # 初始化流式分析路由
+    from src.api.stream_router import init_stream_router
+    from src.api.websocket_handler import init_websocket_handler
+    from src.api.snapshot_router import init_snapshot_router
+    init_stream_router(session_manager, pipeline_config, snapshot_manager, callback_manager)
+    init_websocket_handler(session_manager)
+    init_snapshot_router(snapshot_manager)
+    logger.info("流式分析模块初始化完成")
+    
     yield
     
     # 关闭时清理
     logger.info("关闭检测服务...")
+    
+    # 停止所有活跃会话
+    if session_manager:
+        for session in session_manager.list_sessions():
+            await session_manager.stop_session(session.session_id)
+    
+    # 释放 VLM 模型资源
+    model_manager = get_model_manager()
+    model_manager.shutdown()
+    logger.info("VLM 模型资源已释放")
 
 
 app = FastAPI(
     title="AI 行为检测服务",
-    description="基于 YOLO11 + Qwen3-VL-8B 的人员行为检测 API",
+    description="基于 YOLO11 + Qwen3-VL-8B 的人员行为检测 API，支持流式实时分析",
     version=__version__,
     lifespan=lifespan
 )
@@ -77,6 +139,14 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# 注册流式分析路由
+from src.api.stream_router import router as stream_router
+from src.api.websocket_handler import router as ws_router
+from src.api.snapshot_router import router as snapshot_router
+app.include_router(stream_router)
+app.include_router(ws_router)
+app.include_router(snapshot_router)
 
 
 @app.exception_handler(VideoReaderError)

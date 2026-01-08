@@ -19,6 +19,7 @@ from src.models import (
 )
 from src.detectors import PersonDetector, PersonTracker
 from src.analyzers import BehaviorAnalyzer
+from src.analyzers.model_manager import get_model_manager
 from src.utils import VideoReader, crop_person_image
 
 
@@ -252,15 +253,18 @@ class DetectionPipeline:
             logger.info(f"跟踪器初始化: {tracker_info}")
     
     def _init_analyzer(self) -> None:
-        """初始化行为分析器（延迟加载）"""
+        """初始化行为分析器（使用全局单例，避免重复加载模型）"""
         if self._analyzer is None:
-            self._analyzer = BehaviorAnalyzer(
+            # 使用全局 ModelManager 获取共享的 analyzer 实例
+            model_manager = get_model_manager()
+            self._analyzer = model_manager.get_analyzer(
                 model_type=self.config.vlm_model_type,
                 model_name=self.config.vlm_model_name,
                 device=self.config.device,
                 max_new_tokens=self.config.vlm_max_tokens,
                 temperature=self.config.vlm_temperature
             )
+            logger.info("使用全局共享的 BehaviorAnalyzer 实例")
         
         # 初始化异步执行器
         if self._vlm_executor is None:
@@ -603,7 +607,10 @@ class DetectionPipeline:
         return (total_frames + frame_interval - 1) // frame_interval
     
     def shutdown(self) -> None:
-        """关闭流水线，释放资源"""
+        """关闭流水线，释放资源（不释放共享的 VLM 模型）"""
         if self._vlm_executor:
             self._vlm_executor.shutdown(wait=True)
             self._vlm_executor = None
+        
+        # 注意：不释放 self._analyzer，因为它是全局共享的
+        # 如果需要释放模型，应该调用 get_model_manager().shutdown()

@@ -1,9 +1,11 @@
 """
-Video Reader module for reading local video files.
+Video Reader module for reading video from local files, RTSP streams, and HTTP streams.
 """
 import os
+import time
 from typing import Iterator, Tuple, Optional
 from dataclasses import dataclass
+from enum import Enum
 import cv2
 import numpy as np
 
@@ -12,6 +14,33 @@ from src.models import ErrorResponse, ErrorCodes
 
 # 支持的视频格式
 SUPPORTED_FORMATS = {".mp4", ".avi", ".mov", ".mkv", ".wmv", ".flv"}
+
+
+class VideoSourceType(str, Enum):
+    """视频源类型"""
+    FILE = "file"
+    RTSP = "rtsp"
+    HTTP = "http"
+
+
+def detect_source_type(source: str) -> VideoSourceType:
+    """
+    自动检测视频源类型
+    
+    Args:
+        source: 视频源地址
+        
+    Returns:
+        VideoSourceType 枚举值
+    """
+    source_lower = source.lower()
+    
+    if source_lower.startswith("rtsp://"):
+        return VideoSourceType.RTSP
+    elif source_lower.startswith("http://") or source_lower.startswith("https://"):
+        return VideoSourceType.HTTP
+    else:
+        return VideoSourceType.FILE
 
 
 @dataclass
@@ -38,10 +67,18 @@ class VideoReaderError(Exception):
 
 class VideoReader:
     """
-    视频读取器，支持读取本地视频文件并逐帧迭代。
+    视频读取器，支持读取本地视频文件、RTSP 流和 HTTP 流。
     
     Usage:
+        # 本地文件
         reader = VideoReader("video.mp4")
+        
+        # RTSP 流
+        reader = VideoReader("rtsp://192.168.1.100:554/stream1")
+        
+        # HTTP 流
+        reader = VideoReader("http://example.com/video.mp4")
+        
         for frame in reader:
             process(frame.image)
         reader.release()
@@ -52,28 +89,41 @@ class VideoReader:
                 process(frame.image)
     """
     
-    def __init__(self, video_path: str):
+    def __init__(self, video_path: str, timeout: float = 10.0):
         """
         初始化视频读取器。
         
         Args:
-            video_path: 视频文件路径
+            video_path: 视频文件路径或流地址
+            timeout: 连接超时时间（秒），仅对流有效
             
         Raises:
-            VideoReaderError: 文件不存在或格式不支持
+            VideoReaderError: 文件不存在、格式不支持或无法连接
         """
         self.video_path = video_path
+        self._timeout = timeout
         self._cap: Optional[cv2.VideoCapture] = None
         self._fps: float = 0.0
         self._total_frames: int = 0
         self._frame_width: int = 0
         self._frame_height: int = 0
         self._current_frame: int = 0
+        self._start_time: float = 0.0
+        
+        # 检测视频源类型
+        self._source_type = detect_source_type(video_path)
         
         self._validate_and_open()
     
     def _validate_and_open(self) -> None:
-        """验证视频文件并打开"""
+        """验证视频源并打开"""
+        if self._source_type == VideoSourceType.FILE:
+            self._open_file()
+        else:
+            self._open_stream()
+    
+    def _open_file(self) -> None:
+        """打开本地视频文件"""
         # 检查文件是否存在
         if not os.path.exists(self.video_path):
             raise VideoReaderError(
@@ -111,6 +161,61 @@ class VideoReader:
                 f"视频文件损坏或无效: {self.video_path}"
             )
     
+    def _open_stream(self) -> None:
+        """打开视频流（RTSP/HTTP）"""
+        # 设置 OpenCV 超时（毫秒）
+        # 注意：这些选项可能不是所有平台都支持
+        
+        # 尝试打开流
+        self._cap = cv2.VideoCapture(self.video_path, cv2.CAP_FFMPEG)
+        
+        # 设置缓冲区大小（减少延迟）
+        self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        
+        # 等待连接
+        start_time = time.time()
+        while not self._cap.isOpened():
+            if time.time() - start_time > self._timeout:
+                raise VideoReaderError(
+                    "SOURCE_UNREACHABLE",
+                    f"无法连接到视频流: {self.video_path}（超时 {self._timeout} 秒）"
+                )
+            time.sleep(0.1)
+        
+        # 尝试读取第一帧以验证连接
+        ret, frame = self._cap.read()
+        if not ret or frame is None:
+            self._cap.release()
+            raise VideoReaderError(
+                "SOURCE_UNREACHABLE",
+                f"无法从视频流读取数据: {self.video_path}"
+            )
+        
+        # 获取视频属性
+        self._fps = self._cap.get(cv2.CAP_PROP_FPS)
+        if self._fps <= 0:
+            self._fps = 25.0  # 流的默认帧率
+        
+        self._frame_width = int(self._cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        self._frame_height = int(self._cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        
+        # 流没有总帧数，设为 -1 表示未知
+        self._total_frames = -1
+        
+        # 重置到开始（对于流，这会重新连接）
+        # 对于流，我们保留第一帧的读取位置
+        self._current_frame = 1
+        self._start_time = time.time()
+    
+    @property
+    def source_type(self) -> VideoSourceType:
+        """获取视频源类型"""
+        return self._source_type
+    
+    def is_stream(self) -> bool:
+        """是否是视频流"""
+        return self._source_type in (VideoSourceType.RTSP, VideoSourceType.HTTP)
+    
     def get_fps(self) -> float:
         """获取视频帧率"""
         return self._fps
@@ -141,10 +246,19 @@ class VideoReader:
         
         ret, image = self._cap.read()
         if not ret:
+            # 对于流，可能是暂时性错误，尝试重连
+            if self.is_stream():
+                return None  # 让调用者决定是否重试
             return None
         
         frame_idx = self._current_frame
-        timestamp = frame_idx / self._fps if self._fps > 0 else 0.0
+        
+        # 对于流，使用实际经过的时间作为时间戳
+        if self.is_stream():
+            timestamp = time.time() - self._start_time
+        else:
+            timestamp = frame_idx / self._fps if self._fps > 0 else 0.0
+        
         self._current_frame += 1
         
         return Frame(image=image, frame_idx=frame_idx, timestamp=timestamp)
@@ -169,8 +283,13 @@ class VideoReader:
         return False
     
     def reset(self) -> None:
-        """重置到视频开头"""
-        self.seek(0)
+        """重置到视频开头（仅对文件有效）"""
+        if not self.is_stream():
+            self.seek(0)
+        else:
+            # 对于流，重置帧计数和开始时间
+            self._current_frame = 0
+            self._start_time = time.time()
     
     def release(self) -> None:
         """释放资源"""
@@ -180,7 +299,8 @@ class VideoReader:
     
     def __iter__(self) -> Iterator[Frame]:
         """帧迭代器"""
-        self.reset()
+        if not self.is_stream():
+            self.reset()
         while True:
             frame = self.read_frame()
             if frame is None:

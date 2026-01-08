@@ -7,6 +7,14 @@ from .schemas import (
     ErrorResponseSchema,
     HealthResponse,
 )
+from .stream_schemas import (
+    CreateSessionRequest,
+    SessionResponse,
+    SessionStatusResponse,
+    SessionListResponse,
+    SessionStopResponse,
+    StreamConfigResponse,
+)
 
 __all__ = [
     "app",
@@ -16,4 +24,10 @@ __all__ = [
     "TaskStatusResponse",
     "ErrorResponseSchema",
     "HealthResponse",
+    "CreateSessionRequest",
+    "SessionResponse",
+    "SessionStatusResponse",
+    "SessionListResponse",
+    "SessionStopResponse",
+    "StreamConfigResponse",
 ]

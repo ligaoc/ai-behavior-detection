@@ -1,0 +1,18 @@
+{
+  "name": "factory-monitoring",
+  "version": "1.0.0",
+  "description": "工厂视频监控前端 - AI 行为检测对接演示",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "vue": "^3.4.0"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^5.0.0",
+    "vite": "^5.0.0"
+  }
+}
