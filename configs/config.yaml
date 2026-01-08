@@ -6,6 +6,13 @@ video:
     - ".mp4"
     - ".avi"
     - ".mov"
+  # 流读取配置
+  stream:
+    buffer_size: 1  # 缓冲区大小，1表示最小延迟
+    connection_timeout: 10.0  # 连接超时（秒）
+    read_retry_count: 3  # 读取失败重试次数
+    retry_delay: 0.05  # 重试延迟（秒）
+    suppress_ffmpeg_warnings: true  # 抑制FFmpeg/h264解码警告
 
 # YOLO 检测配置
 detector:

@@ -316,60 +316,72 @@ class StreamAnalyzer:
     
     def _run_analysis(self) -> None:
         """在后台线程中运行视频分析"""
+        reader = None
         try:
             # 初始化流水线
             self._init_pipeline()
             
             # 打开视频源
-            with VideoReader(self.session.source) as reader:
-                fps = reader.get_fps()
-                total_frames = reader.get_total_frames()
+            reader = VideoReader(self.session.source)
+            fps = reader.get_fps()
+            total_frames = reader.get_total_frames()
+            
+            logger.info(f"开始分析视频: {self.session.source}, FPS: {fps}, 总帧数: {total_frames}")
+            
+            # 标记会话开始
+            self.session.start()
+            
+            for frame in reader:
+                # 检查是否应该停止（在每次循环开始时立即检查）
+                if self.session.should_stop() or not self._running:
+                    logger.info(f"会话 {self.session.session_id} 收到停止信号，立即退出")
+                    break
                 
-                logger.info(f"开始分析视频: {self.session.source}, FPS: {fps}, 总帧数: {total_frames}")
+                # 检查pipeline是否还存在（可能在停止过程中被清理）
+                if self._pipeline is None:
+                    logger.info(f"会话 {self.session.session_id} pipeline已关闭，立即退出")
+                    break
                 
-                # 标记会话开始
-                self.session.start()
+                # 缓存当前帧（用于抓拍）
+                with self._current_frame_lock:
+                    self._current_frame = frame.image.copy()
                 
-                for frame in reader:
-                    # 检查是否应该停止
-                    if self.session.should_stop() or not self._running:
-                        logger.info(f"会话 {self.session.session_id} 收到停止信号")
-                        break
-                    
-                    # 缓存当前帧（用于抓拍）
-                    with self._current_frame_lock:
-                        self._current_frame = frame.image.copy()
-                    
-                    # 处理帧
-                    result = self._pipeline.process_frame(
-                        frame.image,
-                        frame.frame_idx,
-                        frame.timestamp,
-                        fps
-                    )
-                    
-                    # 判断是否是 VLM 分析帧（需要推送结果）
-                    if self._pipeline._should_analyze(frame.frame_idx, fps):
-                        # 调度异步广播
-                        if self._loop:
-                            asyncio.run_coroutine_threadsafe(
-                                self._broadcast_frame_result(result, frame.timestamp),
-                                self._loop
-                            )
-                    
-                    # 简单的帧计数更新（非 VLM 帧也计数）
-                    self.session.frames_processed = frame.frame_idx + 1
+                # 再次检查停止标志（在处理帧之前）
+                if self.session.should_stop() or not self._running:
+                    logger.info(f"会话 {self.session.session_id} 在处理帧前收到停止信号")
+                    break
                 
-                # 视频结束
-                logger.info(f"视频分析完成: {self.session.source}")
+                # 处理帧
+                result = self._pipeline.process_frame(
+                    frame.image,
+                    frame.frame_idx,
+                    frame.timestamp,
+                    fps
+                )
                 
-                # 发送会话结束消息
-                if self._loop and self._running:
-                    stats = self.session.stop()
-                    asyncio.run_coroutine_threadsafe(
-                        self._broadcast_session_ended("video_ended", stats),
-                        self._loop
-                    )
+                # 判断是否是 VLM 分析帧（需要推送结果）
+                # 再次检查pipeline和停止标志
+                if self._pipeline and not self.session.should_stop() and self._pipeline._should_analyze(frame.frame_idx, fps):
+                    # 调度异步广播
+                    if self._loop:
+                        asyncio.run_coroutine_threadsafe(
+                            self._broadcast_frame_result(result, frame.timestamp),
+                            self._loop
+                        )
+                
+                # 简单的帧计数更新（非 VLM 帧也计数）
+                self.session.frames_processed = frame.frame_idx + 1
+            
+            # 视频结束
+            logger.info(f"视频分析完成: {self.session.source}")
+            
+            # 发送会话结束消息
+            if self._loop and self._running:
+                stats = self.session.stop()
+                asyncio.run_coroutine_threadsafe(
+                    self._broadcast_session_ended("video_ended", stats),
+                    self._loop
+                )
         
         except VideoReaderError as e:
             logger.error(f"视频读取错误: {e.message}")
@@ -390,6 +402,10 @@ class StreamAnalyzer:
                 )
         
         finally:
+            # 确保释放视频读取器
+            if reader is not None:
+                logger.info(f"释放会话 {self.session.session_id} 的视频读取器")
+                reader.release()
             self._running = False
     
     async def _broadcast_error(self, error_code: str, message: str) -> None:
@@ -437,7 +453,16 @@ class StreamAnalyzer:
     
     async def stop(self) -> SessionStats:
         """停止流式分析"""
+        logger.info(f"开始停止会话 {self.session.session_id}")
+        
+        # 立即设置停止标志
         self._running = False
+        
+        # 立即关闭流水线（这会停止所有处理）
+        if self._pipeline:
+            logger.info(f"关闭会话 {self.session.session_id} 的pipeline")
+            self._pipeline.shutdown()
+            self._pipeline = None
         
         # 获取入场离场统计
         entry_exit_stats = self._entry_exit_detector.get_stats()
@@ -461,17 +486,13 @@ class StreamAnalyzer:
                 peak_count=entry_exit_stats.peak_count,
             )
         
-        # 关闭执行器
+        # 关闭执行器（不等待，立即关闭）
         if self._executor:
+            logger.info(f"关闭会话 {self.session.session_id} 的executor")
             self._executor.shutdown(wait=False)
             self._executor = None
         
-        # 关闭流水线
-        if self._pipeline:
-            self._pipeline.shutdown()
-            self._pipeline = None
-        
-        logger.info(f"会话 {self.session.session_id} 分析已停止")
+        logger.info(f"会话 {self.session.session_id} 分析已完全停止")
         return stats
     
     def is_running(self) -> bool:

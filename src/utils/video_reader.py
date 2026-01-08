@@ -166,11 +166,16 @@ class VideoReader:
         # 设置 OpenCV 超时（毫秒）
         # 注意：这些选项可能不是所有平台都支持
         
-        # 尝试打开流
+        # 尝试打开流，使用FFMPEG后端以获得更好的兼容性
         self._cap = cv2.VideoCapture(self.video_path, cv2.CAP_FFMPEG)
         
-        # 设置缓冲区大小（减少延迟）
+        # 优化流读取参数以减少h264解码错误
+        # 1. 减少缓冲区大小，降低延迟和内存占用
         self._cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+        
+        # 2. 设置超时（某些平台支持）
+        # self._cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, int(self._timeout * 1000))
+        # self._cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, 5000)
         
         # 等待连接
         start_time = time.time()
@@ -244,24 +249,38 @@ class VideoReader:
         if self._cap is None or not self._cap.isOpened():
             return None
         
-        ret, image = self._cap.read()
-        if not ret:
-            # 对于流，可能是暂时性错误，尝试重连
-            if self.is_stream():
-                return None  # 让调用者决定是否重试
-            return None
+        # 对于流，增加错误容忍度
+        max_retries = 3 if self.is_stream() else 1
+        retry_count = 0
         
-        frame_idx = self._current_frame
+        while retry_count < max_retries:
+            ret, image = self._cap.read()
+            
+            if ret and image is not None:
+                # 成功读取帧
+                frame_idx = self._current_frame
+                
+                # 对于流，使用实际经过的时间作为时间戳
+                if self.is_stream():
+                    timestamp = time.time() - self._start_time
+                else:
+                    timestamp = frame_idx / self._fps if self._fps > 0 else 0.0
+                
+                self._current_frame += 1
+                
+                return Frame(image=image, frame_idx=frame_idx, timestamp=timestamp)
+            
+            # 读取失败
+            retry_count += 1
+            
+            if self.is_stream() and retry_count < max_retries:
+                # 对于流，短暂等待后重试（可能是暂时性网络问题）
+                time.sleep(0.05)
+            else:
+                # 文件读取失败或重试次数用尽
+                return None
         
-        # 对于流，使用实际经过的时间作为时间戳
-        if self.is_stream():
-            timestamp = time.time() - self._start_time
-        else:
-            timestamp = frame_idx / self._fps if self._fps > 0 else 0.0
-        
-        self._current_frame += 1
-        
-        return Frame(image=image, frame_idx=frame_idx, timestamp=timestamp)
+        return None
     
     def seek(self, frame_idx: int) -> bool:
         """
